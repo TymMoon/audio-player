@@ -1,0 +1,1334 @@
+<html lang="zh-CN"><head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>本地音频播放器 | LRC歌词滚动</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css" rel="stylesheet">
+    
+    <style>
+        :root {
+            /* 全局样式变量 */
+            --app-bg-color: #ffffff;
+            --panel-bg-color: #f1f1f1;
+            --border-color: #e0e0e0;
+            --text-color: #333333;
+            --primary-color: #3B82F6;
+            --album-bg: #E0F2FE;
+            
+            /* 歌词专属样式变量 */
+            --lyric-bg-color: #ffffff;
+            --lyric-text-color: #000000;
+            --lyric-highlight-color: #3B82F6;
+            --lyric-font: sans-serif;
+            --lyric-font-size: clamp(1rem, 2vw, 1.2rem);
+            
+            /* 新增：普通歌词样式 */
+            --lyric-font-weight: 400;
+            --lyric-font-style: normal;
+            --lyric-text-decoration: none;
+            --lyric-line-height: 1.5;
+            
+            /* 新增：高亮歌词样式（默认不加粗） */
+            --highlight-font-weight: 400;
+            --highlight-font-style: normal;
+            --highlight-text-decoration: none;
+        }
+    </style>
+    
+    <!-- 配置Tailwind自定义颜色 -->
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    colors: {
+                        primary: 'var(--primary-color)',
+                        album: 'var(--album-bg)',
+                    },
+                }
+            }
+        }
+    </script>
+    
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto {
+                content-visibility: auto;
+            }
+            .lyric-item {
+                color: var(--lyric-text-color);
+                font-family: var(--lyric-font);
+                font-size: var(--lyric-font-size);
+                font-weight: var(--lyric-font-weight);
+                font-style: var(--lyric-font-style);
+                text-decoration: var(--lyric-text-decoration);
+                line-height: var(--lyric-line-height);
+                transition: all 0.3s ease;
+            }
+            .lyric-highlight {
+                transform: scale(1.1);
+                color: var(--lyric-highlight-color) !important;
+                font-weight: var(--highlight-font-weight);
+                font-style: var(--highlight-font-style);
+                text-decoration: var(--highlight-text-decoration);
+            }
+            .font-preview {
+                display: inline-block;
+                margin-left: 10px;
+                padding: 2px 8px;
+                border-radius: 4px;
+                background-color: rgba(0,0,0,0.05);
+                font-size: 0.8rem;
+            }
+            .imported-font-badge {
+                display: inline-block;
+                background-color: #3B82F6;
+                color: white;
+                font-size: 8px;
+                padding: 1px 4px;
+                border-radius: 3px;
+                margin-left: 5px;
+                vertical-align: middle;
+            }
+        }
+    </style>
+</head>
+<body class="bg-[var(--app-bg-color)] text-[var(--text-color)] min-h-screen flex flex-col">
+    <!-- 页面标题 -->
+    <header class="py-6 px-4 text-center border-b border-[var(--border-color)] bg-gray-100">
+        <h1 class="text-[clamp(1.5rem,3vw,2.5rem)] font-bold text-black">
+            <i class="fa fa-music mr-2 text-primary"></i>本地音频播放器
+        </h1>
+        <p class="text-gray-500 mt-2">支持LRC歌词同步显示与歌词个性化设置</p>
+    </header>
+    
+    <!-- 主要内容区 -->
+    <main class="flex-grow container mx-auto p-4 md:p-8 flex flex-col lg:flex-row gap-8 items-center justify-center">
+        <!-- 播放器控制区 -->
+        <div class="w-full lg:w-1/3 max-w-md">
+            <div class="bg-[var(--panel-bg-color)] rounded-xl p-6 shadow-lg">
+                <!-- 专辑封面（纯色） -->
+                <div class="relative w-full aspect-square rounded-lg overflow-hidden mb-6 bg-album flex items-center justify-center">
+                    <div class="absolute inset-0 flex flex-col items-center justify-center">
+                        <i class="fa fa-music text-6xl text-primary/70"></i>
+                        <p class="mt-4 text-gray-600" id="albumText">音乐专辑</p>
+                    </div>
+                </div>
+                
+                <!-- 歌曲信息 -->
+                <div class="mb-6 text-center">
+                    <h2 id="songTitle" class="text-xl font-bold truncate">未选择歌曲</h2>
+                    <p id="songArtist" class="text-gray-500 mt-1">未知艺术家</p>
+                </div>
+                
+                <!-- 进度条 -->
+                <div class="mb-4">
+                    <div class="flex justify-between text-xs text-gray-500 mb-1">
+                        <span id="currentTime">00:00</span>
+                        <span id="totalTime">00:00</span>
+                    </div>
+                    <div class="h-1 bg-gray-300 rounded-full overflow-hidden cursor-pointer group" id="progressBar">
+                        <div id="progress" class="h-full bg-primary w-0 transition-all duration-150"></div>
+                        <div id="progressHandle" class="h-3 w-3 bg-primary rounded-full -mt-1 opacity-0 group-hover:opacity-100 transition-opacity translate-x-[-50%]"></div>
+                    </div>
+                </div>
+                
+                <!-- 控制按钮 -->
+                <div class="flex justify-between items-center mb-8">
+                    <button id="volumeBtn" class="text-gray-500 hover:text-[var(--text-color)] transition-colors">
+                        <i class="fa fa-volume-up text-xl"></i>
+                    </button>
+                    <button id="prevBtn" class="text-gray-500 hover:text-[var(--text-color)] transition-colors">
+                        <i class="fa fa-step-backward text-xl"></i>
+                    </button>
+                    <button id="playPauseBtn" class="w-14 h-14 rounded-full bg-primary flex items-center justify-center shadow-lg hover:bg-primary/90 transition-all transform hover:scale-105">
+                        <i id="playIcon" class="fa fa-play text-2xl ml-1 text-white"></i>
+                        <i id="pauseIcon" class="fa fa-pause text-2xl hidden text-white"></i>
+                    </button>
+                    <button id="nextBtn" class="text-gray-500 hover:text-[var(--text-color)] transition-colors">
+                        <i class="fa fa-step-forward text-xl"></i>
+                    </button>
+                    <button id="loopBtn" class="text-gray-500 hover:text-[var(--text-color)] transition-colors">
+                        <i class="fa fa-repeat text-xl"></i>
+                    </button>
+                </div>
+                
+                <!-- 歌词个性化设置区 -->
+                <div class="mb-6">
+                    <button id="settingsToggle" class="w-full flex items-center justify-center py-2 px-4 bg-gray-200 rounded-lg hover:bg-gray-300 transition-colors mb-4">
+                        <i class="fa fa-cog mr-2"></i>
+                        <span>歌词个性化设置</span>
+                    </button>
+                    
+                    <div id="settingsPanel" class="hidden space-y-6 max-h-[500px] overflow-y-auto pr-2">
+                        <!-- 歌词颜色设置 -->
+                        <div class="space-y-4 border-b border-gray-200 pb-4">
+                            <h4 class="font-medium text-gray-700"><i class="fa fa-paint-brush mr-1"></i> 歌词颜色</h4>
+                            
+                            <div>
+                                <label class="block text-sm text-gray-500 mb-2">歌词背景</label>
+                                <div class="flex items-center gap-3">
+                                    <input type="color" id="lyricBgColorPicker" value="#ffffff" class="w-10 h-10 cursor-pointer">
+                                    <input type="text" id="lyricBgColorText" value="#ffffff" class="flex-grow px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm text-gray-500 mb-2">歌词文字</label>
+                                <div class="flex items-center gap-3">
+                                    <input type="color" id="lyricTextColorPicker" value="#000000" class="w-10 h-10 cursor-pointer">
+                                    <input type="text" id="lyricTextColorText" value="#000000" class="flex-grow px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                                </div>
+                            </div>
+                            
+                            <div>
+                                <label class="block text-sm text-gray-500 mb-2">高亮歌词</label>
+                                <div class="flex items-center gap-3">
+                                    <input type="color" id="lyricHighlightColorPicker" value="#3B82F6" class="w-10 h-10 cursor-pointer">
+                                    <input type="text" id="lyricHighlightColorText" value="#3B82F6" class="flex-grow px-3 py-2 border border-gray-300 rounded-lg text-sm">
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <!-- 歌词字体设置 -->
+                        <div class="space-y-4">
+                            <h4 class="font-medium text-gray-700"><i class="fa fa-font mr-1"></i> 歌词字体</h4>
+                            
+                            <div>
+                                <label class="block text-sm text-gray-500 mb-2">字体选择 <span id="fontLoadingStatus" class="text-xs text-primary"></span></label>
+                                <div class="relative">
+                                    <select id="fontSelect" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm appearance-none bg-white">
+                                        <option value="">正在检测系统字体...</option>
+                                    </select>
+                                    <div class="absolute right-3 top-1/2 transform -translate-y-1/2 pointer-events-none">
+                                        <i class="fa fa-chevron-down text-gray-400"></i>
+                                    </div>
+                                </div>
+                                <div class="mt-2 flex items-center">
+                                    <span class="text-xs text-gray-500">预览:</span>
+                                    <span id="fontPreviewNormal" class="font-preview lyric-item">普通歌词</span>
+                                    <span id="fontPreviewHighlight" class="font-preview lyric-item lyric-highlight ml-2">高亮歌词</span>
+                                </div>
+                            </div>
+                            
+                            <!-- 导入字体文件功能 -->
+                            <div class="pt-3 border-t border-gray-200">
+                                <label class="block text-sm text-gray-500 mb-2">导入字体文件</label>
+                                <label class="flex items-center justify-center w-full">
+                                    <span class="flex items-center px-4 py-2 bg-gray-200 rounded-lg cursor-pointer hover:bg-gray-300 transition-colors">
+                                        <i class="fa fa-file-o mr-2"></i>
+                                        <span>选择字体文件 (.ttf, .otf)</span>
+                                        <input type="file" id="fontFileInput" accept=".ttf,.otf,.woff,.woff2" class="hidden">
+                                    </span>
+                                </label>
+                                <p id="importedFontStatus" class="text-xs mt-1 text-gray-500"></p>
+                            </div>
+                            
+                            <!-- 普通歌词样式设置 -->
+                            <div class="pt-3 border-t border-gray-200">
+                                <h5 class="font-medium text-gray-700 mb-3">普通歌词样式</h5>
+                                
+                                <div>
+                                    <label class="block text-sm text-gray-500 mb-2">字体大小</label>
+                                    <input type="range" id="fontSizeSlider" min="14" max="24" value="16" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                                    <div class="flex justify-between text-xs text-gray-500 mt-1">
+                                        <span>小</span>
+                                        <span id="fontSizeValue">16px</span>
+                                        <span>大</span>
+                                    </div>
+                                </div>
+                                
+                                <div class="mt-4">
+                                    <label class="block text-sm text-gray-500 mb-2">字体粗细</label>
+                                    <div class="flex items-center gap-3">
+                                        <select id="fontWeightSelect" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm appearance-none bg-white">
+                                            <option value="100">100 (最细)</option>
+                                            <option value="200">200</option>
+                                            <option value="300">300</option>
+                                            <option value="400" selected>400 (常规)</option>
+                                            <option value="500">500</option>
+                                            <option value="600">600</option>
+                                            <option value="700">700 (粗体)</option>
+                                            <option value="800">800</option>
+                                            <option value="900">900 (最粗)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                
+                                <div class="mt-4 grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="block text-sm text-gray-500 mb-2">倾斜</label>
+                                        <select id="fontStyleSelect" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm appearance-none bg-white">
+                                            <option value="normal" selected>正常</option>
+                                            <option value="italic">倾斜</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-gray-500 mb-2">下划线</label>
+                                        <select id="textDecorationSelect" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm appearance-none bg-white">
+                                            <option value="none" selected>无</option>
+                                            <option value="underline">下划线</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                
+                                <div class="mt-4">
+                                    <label class="block text-sm text-gray-500 mb-2">行间距</label>
+                                    <input type="range" id="lineHeightSlider" min="1" max="3" step="0.1" value="1.5" class="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer">
+                                    <div class="flex justify-between text-xs text-gray-500 mt-1">
+                                        <span>紧凑</span>
+                                        <span id="lineHeightValue">1.5x</span>
+                                        <span>宽松</span>
+                                    </div>
+                                </div>
+                            </div>
+                            
+                            <!-- 高亮歌词样式设置 -->
+                            <div class="pt-3 border-t border-gray-200">
+                                <h5 class="font-medium text-gray-700 mb-3">高亮歌词样式</h5>
+                                
+                                <div>
+                                    <label class="block text-sm text-gray-500 mb-2">字体粗细</label>
+                                    <div class="flex items-center gap-3">
+                                        <select id="highlightFontWeightSelect" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm appearance-none bg-white">
+                                            <option value="100">100 (最细)</option>
+                                            <option value="200">200</option>
+                                            <option value="300">300</option>
+                                            <option value="400" selected>400 (常规)</option>
+                                            <option value="500">500</option>
+                                            <option value="600">600</option>
+                                            <option value="700">700 (粗体)</option>
+                                            <option value="800">800</option>
+                                            <option value="900">900 (最粗)</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                
+                                <div class="mt-4 grid grid-cols-2 gap-3">
+                                    <div>
+                                        <label class="block text-sm text-gray-500 mb-2">倾斜</label>
+                                        <select id="highlightFontStyleSelect" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm appearance-none bg-white">
+                                            <option value="normal" selected>正常</option>
+                                            <option value="italic">倾斜</option>
+                                        </select>
+                                    </div>
+                                    <div>
+                                        <label class="block text-sm text-gray-500 mb-2">下划线</label>
+                                        <select id="highlightTextDecorationSelect" class="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm appearance-none bg-white">
+                                            <option value="none" selected>无</option>
+                                            <option value="underline">下划线</option>
+                                        </select>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                        
+                        <button id="resetSettings" class="w-full py-2 px-4 bg-gray-200 rounded-lg hover:bg-gray-300 transition-colors text-sm">
+                            <i class="fa fa-refresh mr-1"></i> 重置歌词设置
+                        </button>
+                    </div>
+                </div>
+                
+                <!-- 文件上传区 -->
+                <div class="space-y-4">
+                    <div>
+                        <label class="block text-sm text-gray-500 mb-2">音频文件</label>
+                        <label class="flex items-center justify-center w-full">
+                            <span class="flex items-center px-4 py-2 bg-gray-200 rounded-lg cursor-pointer hover:bg-gray-300 transition-colors">
+                                <i class="fa fa-upload mr-2"></i>
+                                <span>选择音频</span>
+                                <input type="file" id="audioFile" accept="audio/*" class="hidden">
+                            </span>
+                        </label>
+                        <div class="flex items-center">
+                        <p id="audioFileName" class="text-xs text-gray-500 mt-1 truncate flex-grow"></p>
+                        <button id="closeAudioBtn" class="text-gray-500 hover:text-red-500 transition-colors ml-2">
+                            <i class="fa fa-times"></i>
+                        </button>
+                    </div>
+                    </div>
+                    
+                    <div>
+                        <label class="block text-sm text-gray-500 mb-2">LRC歌词文件</label>
+                        <label class="flex items-center justify-center w-full">
+                            <span class="flex items-center px-4 py-2 bg-gray-200 rounded-lg cursor-pointer hover:bg-gray-300 transition-colors">
+                                <i class="fa fa-file-text-o mr-2"></i>
+                                <span>选择歌词</span>
+                                <input type="file" id="lrcFile" accept=".lrc" class="hidden">
+                            </span>
+                        </label>
+                        <p id="lrcFileName" class="text-xs text-gray-500 mt-1 truncate"></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <!-- 歌词显示区 -->
+        <div class="w-full lg:w-2/3 max-w-2xl">
+            <div class="bg-[var(--lyric-bg-color)] rounded-xl p-6 shadow-lg h-[500px] flex flex-col transition-colors duration-300">
+                <h3 class="text-lg font-semibold mb-4 border-b border-[var(--border-color)] pb-2 flex justify-between items-center">
+                    <div>
+                        <i class="fa fa-music text-primary mr-2"></i>歌词
+                    </div>
+                    <button id="closeLyricsBtn" class="text-gray-500 hover:text-red-500 transition-colors">
+                        <i class="fa fa-times"></i>
+                    </button>
+                </h3>
+                
+                <div id="lyricContainer" class="flex-grow overflow-hidden relative">
+                    <div id="lyricList" class="absolute w-full transition-transform duration-300 ease-out flex flex-col items-center gap-4 p-4">
+                        <div class="text-gray-500 text-center py-10">
+                            <i class="fa fa-info-circle text-2xl mb-2 block"></i>
+                            <p>加载LRC歌词文件以显示歌词</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+    <script>
+        // DOM元素
+        const audioElement = new Audio();
+        const playPauseBtn = document.getElementById('playPauseBtn');
+        const playIcon = document.getElementById('playIcon');
+        const pauseIcon = document.getElementById('pauseIcon');
+        const progressBar = document.getElementById('progressBar');
+        const progress = document.getElementById('progress');
+        const progressHandle = document.getElementById('progressHandle');
+        const currentTimeEl = document.getElementById('currentTime');
+        const totalTimeEl = document.getElementById('totalTime');
+        const audioFileInput = document.getElementById('audioFile');
+        const lrcFileInput = document.getElementById('lrcFile');
+        const audioFileName = document.getElementById('audioFileName');
+        const lrcFileName = document.getElementById('lrcFileName');
+        const lyricList = document.getElementById('lyricList');
+        const lyricContainer = document.getElementById('lyricContainer');
+        const songTitle = document.getElementById('songTitle');
+        const songArtist = document.getElementById('songArtist');
+        const albumText = document.getElementById('albumText');
+        const closeAudioBtn = document.getElementById('closeAudioBtn');
+        const closeLyricsBtn = document.getElementById('closeLyricsBtn');
+        const loopBtn = document.getElementById('loopBtn');
+        
+        // 设置面板元素
+        const settingsToggle = document.getElementById('settingsToggle');
+        const settingsPanel = document.getElementById('settingsPanel');
+        
+        // 歌词颜色设置元素
+        const lyricBgColorPicker = document.getElementById('lyricBgColorPicker');
+        const lyricBgColorText = document.getElementById('lyricBgColorText');
+        const lyricTextColorPicker = document.getElementById('lyricTextColorPicker');
+        const lyricTextColorText = document.getElementById('lyricTextColorText');
+        const lyricHighlightColorPicker = document.getElementById('lyricHighlightColorPicker');
+        const lyricHighlightColorText = document.getElementById('lyricHighlightColorText');
+        
+        // 歌词字体设置元素
+        const fontSelect = document.getElementById('fontSelect');
+        const fontLoadingStatus = document.getElementById('fontLoadingStatus');
+        const fontPreviewNormal = document.getElementById('fontPreviewNormal');
+        const fontPreviewHighlight = document.getElementById('fontPreviewHighlight');
+        const fontSizeSlider = document.getElementById('fontSizeSlider');
+        const fontSizeValue = document.getElementById('fontSizeValue');
+        const fontWeightSelect = document.getElementById('fontWeightSelect');
+        const fontStyleSelect = document.getElementById('fontStyleSelect');
+        const textDecorationSelect = document.getElementById('textDecorationSelect');
+        const lineHeightSlider = document.getElementById('lineHeightSlider');
+        const lineHeightValue = document.getElementById('lineHeightValue');
+        
+        // 高亮歌词样式设置元素
+        const highlightFontWeightSelect = document.getElementById('highlightFontWeightSelect');
+        const highlightFontStyleSelect = document.getElementById('highlightFontStyleSelect');
+        const highlightTextDecorationSelect = document.getElementById('highlightTextDecorationSelect');
+        
+        // 字体文件上传元素
+        const fontFileInput = document.getElementById('fontFileInput');
+        const importedFontStatus = document.getElementById('importedFontStatus');
+        
+        // 重置按钮
+        const resetSettingsBtn = document.getElementById('resetSettings');
+        
+        // 播放器状态
+        let isPlaying = false;
+        let lyrics = [];
+        let currentLyricIndex = -1;
+        let isDragging = false;
+        let systemFonts = [];
+        let importedFonts = [];
+        let commonFonts = [
+            'Arial', 'Arial Black', 'Comic Sans MS', 'Courier New', 
+            'Georgia', 'Impact', 'Lucida Console', 'Lucida Sans Unicode',
+            'Palatino Linotype', 'Tahoma', 'Times New Roman', 'Trebuchet MS',
+            'Verdana', 'Microsoft YaHei', 'SimSun', 'SimHei', 
+            'KaiTi', 'FangSong', 'YouYuan'
+        ];
+        
+        // 初始化
+        function init() {
+            // 事件监听
+            playPauseBtn.addEventListener('click', togglePlayPause);
+            audioElement.addEventListener('timeupdate', updateProgress);
+            audioElement.addEventListener('loadedmetadata', updateTotalTime);
+            audioElement.addEventListener('ended', handleAudioEnd);
+            
+            progressBar.addEventListener('mousedown', startDrag);
+            document.addEventListener('mousemove', drag);
+            document.addEventListener('mouseup', endDrag);
+            
+            audioFileInput.addEventListener('change', handleAudioFileSelect);
+            lrcFileInput.addEventListener('change', handleLrcFileSelect);
+            closeAudioBtn.addEventListener('click', closeAudio);
+            closeLyricsBtn.addEventListener('click', closeLyrics);
+            
+            // 点击进度条跳转
+            progressBar.addEventListener('click', seek);
+            
+            // 设置面板切换
+            settingsToggle.addEventListener('click', toggleSettingsPanel);
+            
+            // 歌词颜色设置事件
+            lyricBgColorPicker.addEventListener('input', updateLyricBgColor);
+            lyricBgColorText.addEventListener('input', updateLyricBgColorFromText);
+            lyricTextColorPicker.addEventListener('input', updateLyricTextColor);
+            lyricTextColorText.addEventListener('input', updateLyricTextColorFromText);
+            lyricHighlightColorPicker.addEventListener('input', updateLyricHighlightColor);
+            lyricHighlightColorText.addEventListener('input', updateLyricHighlightColorFromText);
+            
+            // 歌词字体设置事件
+            fontSelect.addEventListener('change', updateFontFamily);
+            fontSizeSlider.addEventListener('input', updateFontSize);
+            fontWeightSelect.addEventListener('change', updateFontWeight);
+            fontStyleSelect.addEventListener('change', updateFontStyle);
+            textDecorationSelect.addEventListener('change', updateTextDecoration);
+            lineHeightSlider.addEventListener('input', updateLineHeight);
+            
+            // 高亮歌词样式设置事件
+            highlightFontWeightSelect.addEventListener('change', updateHighlightFontWeight);
+            highlightFontStyleSelect.addEventListener('change', updateHighlightFontStyle);
+            highlightTextDecorationSelect.addEventListener('change', updateHighlightTextDecoration);
+            
+            // 字体文件上传事件
+            fontFileInput.addEventListener('change', handleFontFileImport);
+            
+            // 重置设置
+            resetSettingsBtn.addEventListener('click', resetLyricSettings);
+            
+            // 重置播放进度
+            loopBtn.addEventListener('click', resetPlaybackProgress);
+            
+            // 初始化字体大小和行高显示
+            updateFontSize();
+            updateLineHeight();
+            
+            // 检测系统字体
+            detectSystemFonts();
+            
+            // 初始化预览高亮状态
+            updateFontPreviewHighlight();
+        }
+        
+        // 检测系统字体
+        function detectSystemFonts() {
+            fontLoadingStatus.textContent = '正在检测系统字体...';
+            
+            // 使用浏览器API获取系统字体
+            if (typeof window.FontFaceSet !== 'undefined') {
+                const fontSet = window.FontFaceSet || document.fonts;
+                
+                // 首先添加常见字体
+                systemFonts = [...commonFonts];
+                
+                // 尝试获取所有可用字体
+                fontSet.forEach(font => {
+                    const family = font.family.replace(/"/g, '');
+                    if (!systemFonts.includes(family)) {
+                        systemFonts.push(family);
+                    }
+                });
+                
+                // 排序并去重
+                systemFonts = [...new Set(systemFonts)].sort((a, b) => a.localeCompare(b));
+                
+                // 填充字体选择下拉框
+                populateFontSelect();
+                fontLoadingStatus.textContent = `共检测到 ${systemFonts.length} 种字体`;
+            } else {
+                // 浏览器不支持FontFaceSet API，使用默认字体列表
+                systemFonts = [...commonFonts];
+                populateFontSelect();
+                fontLoadingStatus.textContent = '使用默认字体列表';
+            }
+        }
+        
+        // 处理字体文件导入
+        function handleFontFileImport(e) {
+            const file = e.target.files[0];
+            if (!file) return;
+            
+            // 检查文件类型
+            const allowedTypes = ['font/ttf', 'font/otf', 'font/woff', 'font/woff2', 
+                                 'application/x-font-ttf', 'application/x-font-otf',
+                                 'application/font-woff', 'application/font-woff2'];
+            
+            if (!allowedTypes.includes(file.type) && 
+                !file.name.endsWith('.ttf') && !file.name.endsWith('.otf') &&
+                !file.name.endsWith('.woff') && !file.name.endsWith('.woff2')) {
+                importedFontStatus.textContent = '请上传.ttf, .otf, .woff或.woff2格式的字体文件';
+                importedFontStatus.classList.add('text-red-500');
+                return;
+            }
+            
+            importedFontStatus.textContent = `正在加载字体: ${file.name}...`;
+            importedFontStatus.classList.remove('text-red-500', 'text-green-500');
+            
+            // 创建字体名称（从文件名提取）
+            const fontName = file.name.replace(/\.(ttf|otf|woff|woff2)$/i, '');
+            
+            // 检查是否已导入过该字体
+            if (importedFonts.some(f => f.name === fontName)) {
+                importedFontStatus.textContent = `字体 "${fontName}" 已导入`;
+                importedFontStatus.classList.add('text-green-500');
+                return;
+            }
+            
+            // 读取并加载字体文件
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                try {
+                    // 创建字体URL
+                    const fontUrl = URL.createObjectURL(file);
+                    
+                    // 使用FontFace API加载字体
+                    const font = new FontFace(fontName, `url(${fontUrl})`);
+                    
+                    // 加载字体
+                    font.load().then(loadedFont => {
+                        // 将字体添加到文档
+                        document.fonts.add(loadedFont);
+                        
+                        // 保存导入的字体信息
+                        importedFonts.push({
+                            name: fontName,
+                            url: fontUrl,
+                            fontFace: loadedFont
+                        });
+                        
+                        // 更新字体选择下拉框
+                        populateFontSelect();
+                        
+                        // 自动选择新导入的字体
+                        fontSelect.value = fontName;
+                        updateFontFamily();
+                        
+                        // 显示成功消息
+                        importedFontStatus.textContent = `字体 "${fontName}" 导入成功！`;
+                        importedFontStatus.classList.add('text-green-500');
+                        
+                        // 清空文件输入，允许重复选择同一文件
+                        fontFileInput.value = '';
+                    }).catch(error => {
+                        console.error('字体加载失败:', error);
+                        importedFontStatus.textContent = `字体加载失败: ${error.message}`;
+                        importedFontStatus.classList.add('text-red-500');
+                    });
+                } catch (error) {
+                    console.error('导入字体出错:', error);
+                    importedFontStatus.textContent = `导入失败: ${error.message}`;
+                    importedFontStatus.classList.add('text-red-500');
+                }
+            };
+            
+            reader.readAsArrayBuffer(file);
+        }
+        
+        // 填充字体选择下拉框（包含导入的字体）
+        function populateFontSelect() {
+            // 清空现有选项
+            fontSelect.innerHTML = '';
+            
+            // 添加默认选项
+            const defaultOption = document.createElement('option');
+            defaultOption.value = 'sans-serif';
+            defaultOption.textContent = '默认字体';
+            fontSelect.appendChild(defaultOption);
+            
+            // 添加分隔线
+            const separator1 = document.createElement('option');
+            separator1.disabled = true;
+            separator1.textContent = '— 系统字体 —';
+            fontSelect.appendChild(separator1);
+            
+            // 添加系统字体选项
+            systemFonts.forEach(font => {
+                const option = document.createElement('option');
+                option.value = font;
+                option.textContent = font;
+                fontSelect.appendChild(option);
+            });
+            
+            // 如果有导入的字体，添加到下拉框
+            if (importedFonts.length > 0) {
+                // 添加分隔线
+                const separator2 = document.createElement('option');
+                separator2.disabled = true;
+                separator2.textContent = '— 导入字体 —';
+                fontSelect.appendChild(separator2);
+                
+                // 添加导入的字体
+                importedFonts.forEach(font => {
+                    const option = document.createElement('option');
+                    option.value = font.name;
+                    option.textContent = font.name;
+                    // 添加自定义属性标识这是导入的字体
+                    option.dataset.imported = 'true';
+                    fontSelect.appendChild(option);
+                });
+            }
+            
+            // 设置当前字体
+            const currentFont = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font').trim() || 'sans-serif';
+            // 如果当前字体是导入的字体或系统字体，则选中它
+            if ([...fontSelect.options].some(option => option.value === currentFont)) {
+                fontSelect.value = currentFont;
+            }
+            
+            updateFontPreview();
+        }
+        
+        // 更新字体
+        function updateFontFamily() {
+            const selectedFont = fontSelect.value;
+            document.documentElement.style.setProperty('--lyric-font', selectedFont);
+            
+            // 更新所有歌词字体
+            document.querySelectorAll('.lyric-item').forEach(item => {
+                item.style.fontFamily = selectedFont;
+            });
+            
+            // 更新预览
+            updateFontPreview();
+        }
+        
+        // 更新字体大小
+        function updateFontSize() {
+            const size = fontSizeSlider.value;
+            fontSizeValue.textContent = `${size}px`;
+            document.documentElement.style.setProperty('--lyric-font-size', `${size}px`);
+            
+            // 更新所有歌词字体大小
+            document.querySelectorAll('.lyric-item').forEach(item => {
+                item.style.fontSize = `${size}px`;
+            });
+            
+            // 更新预览
+            updateFontPreview();
+        }
+        
+        // 更新字体粗细（普通歌词）
+        function updateFontWeight() {
+            const weight = fontWeightSelect.value;
+            document.documentElement.style.setProperty('--lyric-font-weight', weight);
+            
+            // 更新普通歌词的粗细
+            document.querySelectorAll('.lyric-item:not(.lyric-highlight)').forEach(item => {
+                item.style.fontWeight = weight;
+            });
+            
+            // 更新预览
+            updateFontPreview();
+        }
+        
+        // 更新字体样式（普通歌词）
+        function updateFontStyle() {
+            const style = fontStyleSelect.value;
+            document.documentElement.style.setProperty('--lyric-font-style', style);
+            
+            // 更新普通歌词的样式
+            document.querySelectorAll('.lyric-item:not(.lyric-highlight)').forEach(item => {
+                item.style.fontStyle = style;
+            });
+            
+            // 更新预览
+            updateFontPreview();
+        }
+        
+        // 更新文字装饰（普通歌词）
+        function updateTextDecoration() {
+            const decoration = textDecorationSelect.value;
+            document.documentElement.style.setProperty('--lyric-text-decoration', decoration);
+            
+            // 更新普通歌词的文字装饰
+            document.querySelectorAll('.lyric-item:not(.lyric-highlight)').forEach(item => {
+                item.style.textDecoration = decoration;
+            });
+            
+            // 更新预览
+            updateFontPreview();
+        }
+        
+        // 更新行间距（普通歌词）
+        function updateLineHeight() {
+            const height = lineHeightSlider.value;
+            lineHeightValue.textContent = `${height}x`;
+            document.documentElement.style.setProperty('--lyric-line-height', height);
+            
+            // 更新歌词列表的行间距
+            lyricList.style.gap = `${1 * height}rem`;
+            
+            // 更新预览
+            updateFontPreview();
+        }
+        
+        // 更新高亮歌词字体粗细
+        function updateHighlightFontWeight() {
+            const weight = highlightFontWeightSelect.value;
+            document.documentElement.style.setProperty('--highlight-font-weight', weight);
+            
+            // 更新高亮歌词的粗细
+            document.querySelectorAll('.lyric-highlight').forEach(item => {
+                item.style.fontWeight = weight;
+            });
+            
+            // 更新预览
+            updateFontPreviewHighlight();
+        }
+        
+        // 更新高亮歌词字体样式
+        function updateHighlightFontStyle() {
+            const style = highlightFontStyleSelect.value;
+            document.documentElement.style.setProperty('--highlight-font-style', style);
+            
+            // 更新高亮歌词的样式
+            document.querySelectorAll('.lyric-highlight').forEach(item => {
+                item.style.fontStyle = style;
+            });
+            
+            // 更新预览
+            updateFontPreviewHighlight();
+        }
+        
+        // 更新高亮歌词文字装饰
+        function updateHighlightTextDecoration() {
+            const decoration = highlightTextDecorationSelect.value;
+            document.documentElement.style.setProperty('--highlight-text-decoration', decoration);
+            
+            // 更新高亮歌词的文字装饰
+            document.querySelectorAll('.lyric-highlight').forEach(item => {
+                item.style.textDecoration = decoration;
+            });
+            
+            // 更新预览
+            updateFontPreviewHighlight();
+        }
+        
+        // 更新字体预览
+        function updateFontPreview() {
+            const selectedFont = fontSelect.value;
+            const fontSize = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-size');
+            const textColor = getComputedStyle(document.documentElement).getPropertyValue('--lyric-text-color');
+            const fontWeight = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-weight');
+            const fontStyle = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-style');
+            const textDecoration = getComputedStyle(document.documentElement).getPropertyValue('--lyric-text-decoration');
+            
+            // 更新普通预览
+            fontPreviewNormal.style.fontFamily = selectedFont;
+            fontPreviewNormal.style.fontSize = fontSize;
+            fontPreviewNormal.style.color = textColor;
+            fontPreviewNormal.style.fontWeight = fontWeight;
+            fontPreviewNormal.style.fontStyle = fontStyle;
+            fontPreviewNormal.style.textDecoration = textDecoration;
+            
+            // 确保高亮预览也更新
+            updateFontPreviewHighlight();
+        }
+        
+        // 更新字体预览的高亮状态
+        function updateFontPreviewHighlight() {
+            const selectedFont = fontSelect.value;
+            const fontSize = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-size');
+            const highlightColor = getComputedStyle(document.documentElement).getPropertyValue('--lyric-highlight-color');
+            const fontWeight = getComputedStyle(document.documentElement).getPropertyValue('--highlight-font-weight');
+            const fontStyle = getComputedStyle(document.documentElement).getPropertyValue('--highlight-font-style');
+            const textDecoration = getComputedStyle(document.documentElement).getPropertyValue('--highlight-text-decoration');
+            
+            // 更新高亮预览
+            fontPreviewHighlight.style.fontFamily = selectedFont;
+            fontPreviewHighlight.style.fontSize = fontSize;
+            fontPreviewHighlight.style.color = highlightColor;
+            fontPreviewHighlight.style.fontWeight = fontWeight;
+            fontPreviewHighlight.style.fontStyle = fontStyle;
+            fontPreviewHighlight.style.textDecoration = textDecoration;
+        }
+        
+        // 设置面板切换
+        function toggleSettingsPanel() {
+            settingsPanel.classList.toggle('hidden');
+            // 添加动画效果
+            if (!settingsPanel.classList.contains('hidden')) {
+                settingsPanel.style.opacity = '0';
+                settingsPanel.style.transform = 'translateY(-10px)';
+                settingsPanel.style.transition = 'opacity 0.3s ease, transform 0.3s ease';
+                
+                setTimeout(() => {
+                    settingsPanel.style.opacity = '1';
+                    settingsPanel.style.transform = 'translateY(0)';
+                }, 10);
+            }
+        }
+        
+        // 更新歌词背景颜色
+        function updateLyricBgColor() {
+            const color = lyricBgColorPicker.value;
+            lyricBgColorText.value = color;
+            document.documentElement.style.setProperty('--lyric-bg-color', color);
+        }
+        
+        function updateLyricBgColorFromText() {
+            const color = lyricBgColorText.value;
+            // 简单验证颜色格式
+            if (/^#([0-9A-F]{3}){1,2}$/i.test(color)) {
+                lyricBgColorPicker.value = color;
+                document.documentElement.style.setProperty('--lyric-bg-color', color);
+            }
+        }
+        
+        // 更新歌词文字颜色
+        function updateLyricTextColor() {
+            const color = lyricTextColorPicker.value;
+            lyricTextColorText.value = color;
+            document.documentElement.style.setProperty('--lyric-text-color', color);
+            
+            // 更新普通歌词文字颜色
+            document.querySelectorAll('.lyric-item:not(.lyric-highlight)').forEach(item => {
+                item.style.color = color;
+            });
+            
+            // 更新预览
+            fontPreviewNormal.style.color = color;
+        }
+        
+        function updateLyricTextColorFromText() {
+            const color = lyricTextColorText.value;
+            if (/^#([0-9A-F]{3}){1,2}$/i.test(color)) {
+                lyricTextColorPicker.value = color;
+                document.documentElement.style.setProperty('--lyric-text-color', color);
+                
+                // 更新普通歌词文字颜色
+                document.querySelectorAll('.lyric-item:not(.lyric-highlight)').forEach(item => {
+                    item.style.color = color;
+                });
+                
+                // 更新预览
+                fontPreviewNormal.style.color = color;
+            }
+        }
+        
+        // 更新歌词高亮颜色
+        function updateLyricHighlightColor() {
+            const color = lyricHighlightColorPicker.value;
+            lyricHighlightColorText.value = color;
+            document.documentElement.style.setProperty('--lyric-highlight-color', color);
+            
+            // 更新高亮歌词颜色
+            document.querySelectorAll('.lyric-highlight').forEach(item => {
+                item.style.color = color;
+            });
+            
+            // 更新预览
+            fontPreviewHighlight.style.color = color;
+        }
+        
+        function updateLyricHighlightColorFromText() {
+            const color = lyricHighlightColorText.value;
+            if (/^#([0-9A-F]{3}){1,2}$/i.test(color)) {
+                lyricHighlightColorPicker.value = color;
+                document.documentElement.style.setProperty('--lyric-highlight-color', color);
+                
+                // 更新高亮歌词颜色
+                document.querySelectorAll('.lyric-highlight').forEach(item => {
+                    item.style.color = color;
+                });
+                
+                // 更新预览
+                fontPreviewHighlight.style.color = color;
+            }
+        }
+        
+        // 关闭音频文件
+        function closeAudio() {
+            // 停止播放
+            audioElement.pause();
+            isPlaying = false;
+            playIcon.classList.remove('hidden');
+            pauseIcon.classList.add('hidden');
+            
+            // 清除音频源
+            if (audioElement.src) {
+                URL.revokeObjectURL(audioElement.src);
+                audioElement.src = '';
+            }
+            
+            // 重置进度条和时间
+            audioElement.currentTime = 0;
+            progress.style.width = '0%';
+            progressHandle.style.left = '0%';
+            currentTimeEl.textContent = '00:00';
+            totalTimeEl.textContent = '00:00';
+            
+            // 清除文件名显示
+            audioFileName.textContent = '';
+            audioFileInput.value = '';
+            
+            // 重置歌曲信息
+            songTitle.textContent = '未选择歌曲';
+            songArtist.textContent = '未知艺术家';
+            albumText.textContent = '未知专辑';
+            
+            // 重置歌词进度
+            currentLyricIndex = -1;
+            lyricList.style.transform = 'translateY(0)';
+            
+            // 如果有歌词，重置所有高亮样式
+            if (lyrics.length > 0 && lyricList.children.length > 0) {
+                const lyricItems = lyricList.querySelectorAll('.lyric-item');
+                lyricItems.forEach(item => {
+                    item.classList.remove('lyric-highlight');
+                    // 恢复普通歌词样式，与updateLyrics函数中的处理保持一致
+                    item.style.fontWeight = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-weight');
+                    item.style.fontStyle = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-style');
+                    item.style.textDecoration = getComputedStyle(document.documentElement).getPropertyValue('--lyric-text-decoration');
+                    item.style.color = getComputedStyle(document.documentElement).getPropertyValue('--lyric-text-color');
+                });
+            }
+        }
+        
+        // 关闭歌词文件
+        function closeLyrics() {
+            // 清空歌词数组和显示
+            lyrics = [];
+            lyricList.innerHTML = '';
+            currentLyricIndex = -1;
+            
+            // 显示提示信息
+            const placeholder = document.createElement('div');
+            placeholder.className = 'text-gray-500 text-center py-10';
+            placeholder.innerHTML = `
+                <i class="fa fa-info-circle text-2xl mb-2 block"></i>
+                <p>加载LRC歌词文件以显示歌词</p>
+            `;
+            lyricList.appendChild(placeholder);
+            
+            // 清除文件名显示
+            lrcFileName.textContent = '';
+            lrcFileInput.value = '';
+        }
+        
+        // 重置歌词设置
+        function resetLyricsSettings() {
+            const defaultLyricBgColor = '#ffffff';
+            const defaultLyricTextColor = '#000000';
+            const defaultLyricHighlightColor = '#3B82F6';
+            const defaultFontSize = 16;
+            const defaultFontWeight = 400;
+            const defaultFontStyle = 'normal';
+            const defaultTextDecoration = 'none';
+            const defaultLineHeight = 1.5;
+            const defaultHighlightFontWeight = 400; // 默认不加粗
+            const defaultHighlightFontStyle = 'normal';
+            const defaultHighlightTextDecoration = 'none';
+            const defaultFont = 'sans-serif';
+            
+            // 重置歌词颜色
+            lyricBgColorPicker.value = defaultLyricBgColor;
+            lyricBgColorText.value = defaultLyricBgColor;
+            document.documentElement.style.setProperty('--lyric-bg-color', defaultLyricBgColor);
+            
+            lyricTextColorPicker.value = defaultLyricTextColor;
+            lyricTextColorText.value = defaultLyricTextColor;
+            document.documentElement.style.setProperty('--lyric-text-color', defaultLyricTextColor);
+            
+            lyricHighlightColorPicker.value = defaultLyricHighlightColor;
+            lyricHighlightColorText.value = defaultLyricHighlightColor;
+            document.documentElement.style.setProperty('--lyric-highlight-color', defaultLyricHighlightColor);
+            
+            // 重置字体设置
+            fontSelect.value = defaultFont;
+            updateFontFamily();
+            
+            fontSizeSlider.value = defaultFontSize;
+            updateFontSize();
+            
+            fontWeightSelect.value = defaultFontWeight;
+            updateFontWeight();
+            
+            fontStyleSelect.value = defaultFontStyle;
+            updateFontStyle();
+            
+            textDecorationSelect.value = defaultTextDecoration;
+            updateTextDecoration();
+            
+            lineHeightSlider.value = defaultLineHeight;
+            updateLineHeight();
+            
+            // 重置高亮歌词样式
+            highlightFontWeightSelect.value = defaultHighlightFontWeight;
+            updateHighlightFontWeight();
+            
+            highlightFontStyleSelect.value = defaultHighlightFontStyle;
+            updateHighlightFontStyle();
+            
+            highlightTextDecorationSelect.value = defaultHighlightTextDecoration;
+            updateHighlightTextDecoration();
+            
+            // 重置导入状态消息
+            importedFontStatus.textContent = '';
+            importedFontStatus.classList.remove('text-red-500', 'text-green-500');
+        }
+        
+        // 重置播放进度
+        function resetPlaybackProgress() {
+            console.log('重置播放进度函数被调用');
+            console.log('audioElement.src:', audioElement.src);
+            
+            // 使用更健壮的检查方式，只要音频元素存在并且有duration属性，就尝试重置进度
+            if (audioElement && !isNaN(audioElement.duration)) {
+                audioElement.currentTime = 0;
+                updateProgress();
+                console.log('播放进度已重置');
+            } else {
+                console.log('无法重置进度：音频元素不存在或没有加载完成');
+            }
+        }
+        
+        // 处理音频文件选择
+        function handleAudioFileSelect(e) {
+            const file = e.target.files[0];
+            if (file) {
+                audioFileName.textContent = file.name;
+                
+                // 提取歌曲名和艺术家
+                const fileName = file.name.replace(/\.[^/.]+$/, "");
+                const nameParts = fileName.split(' - ');
+                if (nameParts.length >= 2) {
+                    songArtist.textContent = nameParts[0];
+                    songTitle.textContent = nameParts[1];
+                    albumText.textContent = nameParts[0];
+                } else {
+                    songTitle.textContent = fileName;
+                    songArtist.textContent = "未知艺术家";
+                    albumText.textContent = "未知专辑";
+                }
+                
+                // 加载音频
+                const objectUrl = URL.createObjectURL(file);
+                audioElement.src = objectUrl;
+                
+                // 自动播放
+                playAudio();
+            }
+        }
+        
+        // 处理LRC文件选择
+        function handleLrcFileSelect(e) {
+            const file = e.target.files[0];
+            if (file) {
+                lrcFileName.textContent = file.name;
+                
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    const lrcContent = e.target.result;
+                    parseLrc(lrcContent);
+                };
+                reader.readAsText(file, 'utf-8');
+            }
+        }
+        
+        // 解析LRC歌词
+        function parseLrc(content) {
+            lyrics = [];
+            const lines = content.split('\n');
+            
+            // 清空现有歌词
+            lyricList.innerHTML = '';
+            
+            // 正则匹配时间 [mm:ss.xx]
+            const timeRegex = /\[(\d+):(\d+\.\d+)\]/;
+            
+            lines.forEach(line => {
+                const match = line.match(timeRegex);
+                if (match) {
+                    const minutes = parseInt(match[1]);
+                    const seconds = parseFloat(match[2]);
+                    const time = minutes * 60 + seconds;
+                    const text = line.replace(timeRegex, '').trim();
+                    
+                    if (text) {
+                        lyrics.push({ time, text });
+                        
+                        // 创建歌词元素
+                        const lyricItem = document.createElement('div');
+                        lyricItem.className = 'lyric-item text-center transition-all duration-300';
+                        // 应用当前样式
+                        lyricItem.style.fontFamily = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font');
+                        lyricItem.style.fontSize = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-size');
+                        lyricItem.style.fontWeight = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-weight');
+                        lyricItem.style.fontStyle = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-style');
+                        lyricItem.style.textDecoration = getComputedStyle(document.documentElement).getPropertyValue('--lyric-text-decoration');
+                        lyricItem.style.color = getComputedStyle(document.documentElement).getPropertyValue('--lyric-text-color');
+                        lyricItem.textContent = text;
+                        lyricList.appendChild(lyricItem);
+                    }
+                }
+            });
+            
+            // 按时间排序
+            lyrics.sort((a, b) => a.time - b.time);
+        }
+        
+        // 播放/暂停切换
+        function togglePlayPause() {
+            if (audioElement.src) {
+                if (isPlaying) {
+                    pauseAudio();
+                } else {
+                    playAudio();
+                }
+            }
+        }
+        
+        // 播放音频
+        function playAudio() {
+            audioElement.play();
+            isPlaying = true;
+            playIcon.classList.add('hidden');
+            pauseIcon.classList.remove('hidden');
+        }
+        
+        // 暂停音频
+        function pauseAudio() {
+            audioElement.pause();
+            isPlaying = false;
+            playIcon.classList.remove('hidden');
+            pauseIcon.classList.add('hidden');
+        }
+        
+        // 更新进度条
+        function updateProgress() {
+            if (!isDragging && !isNaN(audioElement.duration)) {
+                const percentage = (audioElement.currentTime / audioElement.duration) * 100;
+                progress.style.width = `${percentage}%`;
+                progressHandle.style.left = `${percentage}%`;
+                currentTimeEl.textContent = formatTime(audioElement.currentTime);
+                
+                // 更新歌词
+                updateLyrics();
+            }
+        }
+        
+        // 更新总时长
+        function updateTotalTime() {
+            totalTimeEl.textContent = formatTime(audioElement.duration);
+        }
+        
+        // 格式化时间（秒 -> mm:ss）
+        function formatTime(seconds) {
+            const mins = Math.floor(seconds / 60);
+            const secs = Math.floor(seconds % 60);
+            return `${mins.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+        }
+        
+        // 音频播放结束处理
+        function handleAudioEnd() {
+            pauseAudio();
+            audioElement.currentTime = 0;
+            updateProgress();
+        }
+        
+        // 进度条拖动相关
+        function startDrag(e) {
+            isDragging = true;
+            drag(e);
+        }
+        
+        function drag(e) {
+            if (isDragging && !isNaN(audioElement.duration)) {
+                const rect = progressBar.getBoundingClientRect();
+                const pos = (e.clientX - rect.left) / rect.width;
+                const percentage = Math.max(0, Math.min(100, pos * 100));
+                
+                progress.style.width = `${percentage}%`;
+                progressHandle.style.left = `${percentage}%`;
+                currentTimeEl.textContent = formatTime((percentage / 100) * audioElement.duration);
+            }
+        }
+        
+        function endDrag() {
+            if (isDragging && !isNaN(audioElement.duration)) {
+                isDragging = false;
+                const percentage = parseFloat(progress.style.width) / 100;
+                audioElement.currentTime = percentage * audioElement.duration;
+                // 直接调用updateLyrics确保歌词同步更新
+                updateLyrics();
+            }
+        }
+        
+        // 点击进度条跳转
+        function seek(e) {
+            if (!isDragging && !isNaN(audioElement.duration)) {
+                const rect = progressBar.getBoundingClientRect();
+                const pos = (e.clientX - rect.left) / rect.width;
+                audioElement.currentTime = pos * audioElement.duration;
+                // 直接调用updateLyrics确保歌词同步更新
+                updateLyrics();
+            }
+        }
+        
+        // 更新歌词显示和滚动
+        function updateLyrics() {
+            if (lyrics.length === 0) return;
+            
+            // 找到当前应该显示的歌词
+            let newIndex = -1;
+            for (let i = 0; i < lyrics.length; i++) {
+                if (audioElement.currentTime >= lyrics[i].time) {
+                    newIndex = i;
+                } else {
+                    break;
+                }
+            }
+            
+            if (newIndex !== currentLyricIndex && newIndex !== -1) {
+                // 移除之前的高亮样式
+                if (currentLyricIndex !== -1) {
+                    const prevLyric = lyricList.children[currentLyricIndex];
+                    prevLyric.classList.remove('lyric-highlight');
+                    // 恢复普通歌词样式
+                    prevLyric.style.fontWeight = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-weight');
+                    prevLyric.style.fontStyle = getComputedStyle(document.documentElement).getPropertyValue('--lyric-font-style');
+                    prevLyric.style.textDecoration = getComputedStyle(document.documentElement).getPropertyValue('--lyric-text-decoration');
+                    prevLyric.style.color = getComputedStyle(document.documentElement).getPropertyValue('--lyric-text-color');
+                }
+                
+                // 添加新的高亮样式
+                currentLyricIndex = newIndex;
+                const currentLyric = lyricList.children[currentLyricIndex];
+                currentLyric.classList.add('lyric-highlight');
+                // 应用高亮歌词样式
+                currentLyric.style.fontWeight = getComputedStyle(document.documentElement).getPropertyValue('--highlight-font-weight');
+                currentLyric.style.fontStyle = getComputedStyle(document.documentElement).getPropertyValue('--highlight-font-style');
+                currentLyric.style.textDecoration = getComputedStyle(document.documentElement).getPropertyValue('--highlight-text-decoration');
+                currentLyric.style.color = getComputedStyle(document.documentElement).getPropertyValue('--lyric-highlight-color');
+                
+                // 滚动歌词，使当前歌词居中
+                const containerHeight = lyricContainer.clientHeight;
+                const lyricHeight = currentLyric.offsetHeight;
+                const scrollPosition = currentLyric.offsetTop - (containerHeight / 2) + (lyricHeight / 2);
+                
+                lyricList.style.transform = `translateY(-${scrollPosition}px)`;
+            }
+        }
+        
+        // 初始化播放器
+        init();
+    </script>
+
+
+</body></html>
